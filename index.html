@@ -16,18 +16,19 @@
 <script>
 (function(){
  const statusEl=document.getElementById('status'), feedbackEl=document.getElementById('feedback');
- let scanner=null,running=false,lastCode='',lastAt=0,waiting=false;
+ let scanner=null,running=false,lastCode='',lastAt=0,waiting=false,audioCtx=null;
  function status(t,live){statusEl.textContent=t;statusEl.className='status'+(live?' live':'');}
  function feedback(t,ok){feedbackEl.textContent=t;feedbackEl.className='feedback '+(ok?'ok':'err');}
  function send(type,data){if(window.opener&&!window.opener.closed)window.opener.postMessage(Object.assign({type},data||{}),'*');}
+ function beep(kind){try{if(!audioCtx)audioCtx=new(window.AudioContext||window.webkitAudioContext)();if(audioCtx.state==='suspended')audioCtx.resume();const o=audioCtx.createOscillator(),g=audioCtx.createGain();o.connect(g);g.connect(audioCtx.destination);o.frequency.value=kind==='error'?220:(kind==='success'?880:620);g.gain.setValueAtTime(.0001,audioCtx.currentTime);g.gain.exponentialRampToValueAtTime(.16,audioCtx.currentTime+.015);g.gain.exponentialRampToValueAtTime(.0001,audioCtx.currentTime+(kind==='error'?.22:.12));o.start();o.stop(audioCtx.currentTime+(kind==='error'?.24:.14));}catch(e){}}
  function start(){if(running||typeof Html5Qrcode==='undefined')return;scanner=new Html5Qrcode('reader',{verbose:false});
   scanner.start({facingMode:'environment'},{fps:12,qrbox:(w,h)=>{const z=Math.floor(Math.min(w,h)*.72);return{width:z,height:z}},aspectRatio:1.333,disableFlip:true},code=>{
-   code=String(code||'').trim();const now=Date.now();if(!code||waiting||(code===lastCode&&now-lastAt<1600))return;lastCode=code;lastAt=now;waiting=true;feedback('Barcode detected: '+code,true);send('CONS_SCAN_CODE',{code});setTimeout(()=>{waiting=false},900);
+   code=String(code||'').trim();const now=Date.now();if(!code||waiting||(code===lastCode&&now-lastAt<1600))return;lastCode=code;lastAt=now;waiting=true;beep('detect');feedback('Barcode detected — checking: '+code,true);send('CONS_SCAN_CODE',{code});setTimeout(()=>{waiting=false},1200);
   },()=>{}).then(()=>{running=true;document.getElementById('start').disabled=true;document.getElementById('stop').disabled=false;status('LIVE — continuously scanning with rear camera.',true);send('CONS_SCAN_STATUS',{message:'LIVE — camera scanning.',mode:'live'});})
   .catch(e=>{status('Camera could not start: '+(e&&e.message||e),false);feedback('Check camera permission and HTTPS access.',false);});}
  function stop(){if(!scanner){running=false;return;}const x=scanner;scanner=null;running=false;x.stop().catch(()=>{}).finally(()=>{x.clear().catch(()=>{});document.getElementById('start').disabled=false;document.getElementById('stop').disabled=true;status('Camera stopped.',false);send('CONS_SCAN_STOPPED');});}
  document.getElementById('start').addEventListener('click',start);document.getElementById('stop').addEventListener('click',stop);
- window.addEventListener('message',e=>{if(e.origin!=='https://script.google.com'&&!e.origin.endsWith('.googleusercontent.com'))return;const m=e.data||{};if(m.type==='CONS_SCAN_STOP')stop();if(m.type==='CONS_SCAN_RESULT')feedback(m.message|| (m.ok?'Barcode sent':'Scan error'),!!m.ok);if(m.type==='CONS_SCAN_CONTEXT')status('Connected to consignment: '+(m.consignment||'loaded'),true);});
+ window.addEventListener('message',e=>{if(e.origin!=='https://script.google.com'&&!e.origin.endsWith('.googleusercontent.com'))return;const m=e.data||{};if(m.type==='CONS_SCAN_STOP')stop();if(m.type==='CONS_SCAN_RESULT'){feedback(m.message|| (m.ok?'Barcode received':'Scan error'),!!m.ok);if(m.stage!=='processing')beep(m.ok?'success':'error');}if(m.type==='CONS_SCAN_CONTEXT')status('Connected to consignment: '+(m.consignment||'loaded'),true);});
  window.addEventListener('beforeunload',()=>{if(scanner)scanner.stop().catch(()=>{});});
  status('Ready. Press Start Camera once to begin continuous scanning.',false);send('CONS_SCAN_READY');
 })();
